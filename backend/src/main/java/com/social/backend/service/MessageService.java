@@ -1,5 +1,8 @@
 package com.social.backend.service;
-
+import java.util.HashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import com.social.backend.model.Account;
 import com.social.backend.model.Comment;
 import com.social.backend.model.Message;
@@ -54,6 +57,36 @@ public class MessageService {
         return messageRepository.findFollowingMessages(followerId);
     }
 
+    public List<Message> searchMessages(String query) {
+        if (query == null || query.isBlank()) {
+            return messageRepository.findAll();
+        }
+        return messageRepository.searchMessages(query);
+    }
+
+    public List<Map<String, Object>> getTrendingHashtags() {
+        List<String> texts = messageRepository.findAllMessageTexts();
+        Map<String, Integer> counts = new HashMap<>();
+        Pattern hashtagPattern = Pattern.compile("#([a-zA-Z0-9_]+)");
+
+        for (String text : texts) {
+            if (text == null) continue;
+            Matcher matcher = hashtagPattern.matcher(text);
+            while (matcher.find()) {
+                String tag = "#" + matcher.group(1).toLowerCase();
+                counts.put(tag, counts.getOrDefault(tag, 0) + 1);
+            }
+        }
+
+        return counts.entrySet().stream()
+                .sorted((a, b) -> b.getValue().compareTo(a.getValue()))
+                .limit(6)
+                .map(entry -> Map.<String, Object>of(
+                        "tag", entry.getKey(),
+                        "count", entry.getValue()
+                ))
+                .collect(Collectors.toList());
+    }
     public Integer updateMessage(Integer messageId, String newText) {
         if (newText == null || newText.isBlank() || newText.length() > 255) {
             return null;

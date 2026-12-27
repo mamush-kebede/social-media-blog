@@ -28,6 +28,9 @@ function App() {
   const [selectedProfile, setSelectedProfile] = useState(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [openPostMenuId, setOpenPostMenuId] = useState(null);
+    // Search & Trending Hashtags state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [trendingTags, setTrendingTags] = useState([]);
 
   // Likes & Comments state
   const [likedIds, setLikedIds] = useState([]);
@@ -139,11 +142,59 @@ function App() {
       console.error("Failed to fetch user likes:", err);
     }
   };
+  const fetchTrending = async () => {
+    try {
+      const res = await fetch(`${API_URL}/messages/trending`);
+      if (res.ok) {
+        const data = await res.json();
+        setTrendingTags(data);
+      }
+    } catch (err) {
+      console.error("Failed to fetch trending tags:", err);
+    }
+  };
+
+  const handleSearch = async (queryText) => {
+    setSearchQuery(queryText);
+    if (!queryText.trim()) {
+      fetchMessages();
+      return;
+    }
+    try {
+      const res = await fetch(
+        `${API_URL}/messages/search?q=${encodeURIComponent(queryText.trim())}`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setMessages(data);
+      }
+    } catch (err) {
+      console.error("Failed to search messages:", err);
+    }
+  };
+
+  const renderMessageWithHashtags = (text) => {
+    const parts = text.split(/(#[a-zA-Z0-9_]+)/g);
+    return parts.map((part, idx) =>
+      part.startsWith("#") ? (
+        <span
+          key={idx}
+          className="hashtag-link"
+          onClick={() => handleSearch(part)}
+        >
+          {part}
+        </span>
+      ) : (
+        part
+      )
+    );
+  };
 
   useEffect(() => {
     if (user) {
       fetchMessages();
       fetchUserLikes();
+       fetchTrending();
     }
   }, [user, feedTab, selectedProfile?.account_id]);
 
@@ -254,6 +305,7 @@ function App() {
     if (res.ok) {
       setNewText("");
       fetchMessages();
+      fetchTrending();
     }
   };
 
@@ -275,6 +327,7 @@ function App() {
       setEditingId(null);
       setEditText("");
       fetchMessages();
+      fetchTrending();
     }
   };
 
@@ -291,6 +344,7 @@ function App() {
 
     if (res.ok) {
       fetchMessages();
+      fetchTrending();
     }
   };
 
@@ -731,6 +785,48 @@ function App() {
                 </button>
               </div>
             </form>
+            <section className="discover-bar">
+              <div className="search-input-wrap">
+                <span className="search-icon">🔍</span>
+                <input
+                  type="text"
+                  placeholder="Search posts, @users, or #hashtags..."
+                  value={searchQuery}
+                  onChange={(e) => handleSearch(e.target.value)}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="clear-search-btn"
+                    onClick={() => handleSearch("")}
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              {trendingTags.length > 0 && (
+                <div className="trending-row">
+                  <span className="trending-label">Trending:</span>
+                  {trendingTags.map((item) => (
+                    <button
+                      key={item.tag}
+                      type="button"
+                      className={`trend-pill ${
+                        searchQuery.toLowerCase() === item.tag ? "active" : ""
+                      }`}
+                      onClick={() =>
+                        handleSearch(
+                          searchQuery.toLowerCase() === item.tag ? "" : item.tag
+                        )
+                      }
+                    >
+                      {item.tag} <span className="trend-count">{item.count}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
 
             <section className="feed-list">
               {messages.length === 0 ? (
@@ -841,7 +937,7 @@ type="button"
                           </div>
                         </div>
                       ) : (
-                        <p className="post-body">{msg.message_text}</p>
+                       <p className="post-body">{renderMessageWithHashtags(msg.message_text)}</p>
                       )}
 
                       <div className="post-engagement">

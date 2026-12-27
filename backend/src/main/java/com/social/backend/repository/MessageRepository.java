@@ -96,6 +96,20 @@ public class MessageRepository {
     return jdbcTemplate.query(sql, messageRowMapper, followerId);
 }
 
+ // --- Search & Trending Hashtags ---
+
+    public List<Message> searchMessages(String query) {
+        String pattern = "%" + query.trim().toLowerCase() + "%";
+        String sql = BASE_MESSAGE_SELECT +
+                     "WHERE LOWER(m.message_text) LIKE ? OR LOWER(a.username) LIKE ? " +
+                     "ORDER BY m.time_posted_epoch DESC";
+        return jdbcTemplate.query(sql, messageRowMapper, pattern, pattern);
+    }
+
+    public List<String> findAllMessageTexts() {
+        String sql = "SELECT message_text FROM Message";
+        return jdbcTemplate.queryForList(sql, String.class);
+    }
     public int updateMessageText(Integer messageId, String newText) {
         String sql = "UPDATE Message SET message_text = ? WHERE message_id = ?";
         return jdbcTemplate.update(sql, newText, messageId);

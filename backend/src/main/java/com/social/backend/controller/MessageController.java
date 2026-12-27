@@ -42,6 +42,15 @@ public class MessageController {
     public ResponseEntity<List<Message>> getFollowingMessages(@RequestParam("accountId") Integer accountId) {
         return ResponseEntity.ok(messageService.getFollowingMessages(accountId));
     }
+      @GetMapping("/messages/search")
+    public ResponseEntity<List<Message>> searchMessages(@RequestParam("q") String query) {
+        return ResponseEntity.ok(messageService.searchMessages(query));
+    }
+
+    @GetMapping("/messages/trending")
+    public ResponseEntity<List<Map<String, Object>>> getTrendingHashtags() {
+        return ResponseEntity.ok(messageService.getTrendingHashtags());
+    }
     @GetMapping("/messages/{message_id}")
     public ResponseEntity<Message> getMessageById(@PathVariable("message_id") Integer messageId) {
         Message message = messageService.getMessageById(messageId);
