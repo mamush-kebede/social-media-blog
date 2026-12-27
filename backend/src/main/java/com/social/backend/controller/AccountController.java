@@ -2,8 +2,11 @@ package com.social.backend.controller;
 
 import com.social.backend.model.Account;
 import com.social.backend.repository.AccountRepository;
+import com.social.backend.security.JwtUtil;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -14,9 +17,12 @@ import java.util.UUID;
 public class AccountController {
 
     private final AccountRepository accountRepository;
+    private final JwtUtil jwtUtil;
+    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
-    public AccountController(AccountRepository accountRepository) {
+    public AccountController(AccountRepository accountRepository, JwtUtil jwtUtil) {
         this.accountRepository = accountRepository;
+        this.jwtUtil = jwtUtil;
     }
 
     @PostMapping("/register")
@@ -31,8 +37,16 @@ public class AccountController {
         }
 
         account.setUsername(account.getUsername().trim());
+        account.setPassword(passwordEncoder.encode(account.getPassword()));
+
         Account saved = accountRepository.save(account);
-        return ResponseEntity.ok(saved);
+        String token = jwtUtil.generateToken(saved.getAccount_id(), saved.getUsername());
+
+        return ResponseEntity.ok(Map.of(
+                "account_id", saved.getAccount_id(),
+                "username", saved.getUsername(),
+                "token", token
+        ));
     }
 
     @PostMapping("/login")
@@ -42,11 +56,17 @@ public class AccountController {
         }
 
         Account existing = accountRepository.findByUsername(account.getUsername().trim());
-        if (existing == null || !existing.getPassword().equals(account.getPassword())) {
+        if (existing == null || !passwordEncoder.matches(account.getPassword(), existing.getPassword())) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Invalid username or password."));
         }
 
-        return ResponseEntity.ok(existing);
+        String token = jwtUtil.generateToken(existing.getAccount_id(), existing.getUsername());
+
+        return ResponseEntity.ok(Map.of(
+                "account_id", existing.getAccount_id(),
+                "username", existing.getUsername(),
+                "token", token
+        ));
     }
 
     @PostMapping("/forgot-password")
@@ -79,15 +99,71 @@ public class AccountController {
             return ResponseEntity.badRequest().body(Map.of("message", "Valid token and password (min 4 chars) required."));
         }
 
-        boolean success = accountRepository.resetPasswordWithToken(token.trim(), newPassword);
+        String hashedPassword = passwordEncoder.encode(newPassword);
+        boolean success = accountRepository.resetPasswordWithToken(token.trim(), hashedPassword);
         if (!success) {
             return ResponseEntity.badRequest().body(Map.of("message", "Invalid or expired reset token."));
         }
 
         return ResponseEntity.ok(Map.of("message", "Password updated successfully. You can now sign in."));
     }
-     @DeleteMapping("/accounts/{accountId}")
-    public ResponseEntity<?> deleteAccount(@PathVariable int accountId) {
+     @GetMapping("/accounts/{accountId}/profile")
+    public ResponseEntity<?> getUserProfile(
+            @PathVariable int accountId,
+            @RequestParam(required = false) Integer viewerId) {
+        Account target = accountRepository.findById(accountId);
+        if (target == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "User not found."));
+        }
+
+        boolean isFollowing = viewerId != null && accountRepository.isFollowing(viewerId, accountId);
+
+        return ResponseEntity.ok(Map.of(
+                "account_id", target.getAccount_id(),
+                "username", target.getUsername(),
+                "postCount", accountRepository.getPostCount(accountId),
+                "followerCount", accountRepository.getFollowerCount(accountId),
+                "followingCount", accountRepository.getFollowingCount(accountId),
+                "isFollowing", isFollowing
+        ));
+    }
+
+    @PostMapping("/accounts/{accountId}/follow")
+    public ResponseEntity<?> toggleFollow(
+            @PathVariable int accountId,
+            HttpServletRequest request) {
+        Integer authId = (Integer) request.getAttribute("authenticatedAccountId");
+        if (authId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Authentication required."));
+        }
+        if (authId == accountId) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "You cannot follow yourself."));
+        }
+        if (accountRepository.findById(accountId) == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "Target user not found."));
+        }
+
+        boolean following = accountRepository.toggleFollow(authId, accountId);
+        int followerCount = accountRepository.getFollowerCount(accountId);
+
+        return ResponseEntity.ok(Map.of(
+                "following", following,
+                "followerCount", followerCount
+        ));
+    }
+
+    @DeleteMapping("/accounts/{accountId}")
+    public ResponseEntity<?> deleteAccount(@PathVariable int accountId, HttpServletRequest request) {
+        Integer authId = (Integer) request.getAttribute("authenticatedAccountId");
+        if (authId == null || authId != accountId) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "You can only delete your own account."));
+        }
+
         boolean deleted = accountRepository.deleteAccountById(accountId);
         if (!deleted) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "Account not found."));

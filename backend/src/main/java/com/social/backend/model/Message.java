@@ -6,6 +6,8 @@ public class Message {
     private String message_text;
     private Long time_posted_epoch;
     private String username;
+    private int likeCount;
+    private int commentCount;
 
     public Message() {
     }
@@ -32,12 +34,13 @@ public class Message {
     }
 
     public String getUsername() {
-    return username;
-}
+        return username;
+    }
 
-public void setUsername(String username) {
-    this.username = username;
-}
+    public void setUsername(String username) {
+        this.username = username;
+    }
+
     public Integer getPosted_by() {
         return posted_by;
     }
@@ -60,5 +63,21 @@ public void setUsername(String username) {
 
     public void setTime_posted_epoch(Long time_posted_epoch) {
         this.time_posted_epoch = time_posted_epoch;
+    }
+
+    public int getLikeCount() {
+        return likeCount;
+    }
+
+    public void setLikeCount(int likeCount) {
+        this.likeCount = likeCount;
+    }
+
+    public int getCommentCount() {
+        return commentCount;
+    }
+
+    public void setCommentCount(int commentCount) {
+        this.commentCount = commentCount;
     }
 }

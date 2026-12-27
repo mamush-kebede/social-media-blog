@@ -4,7 +4,14 @@ import "./App.css";
 const API_URL = "http://localhost:8080";
 
 function App() {
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem("pulseblog_user");
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
   const [authMode, setAuthMode] = useState("login"); // "login" | "register" | "forgot" | "reset"
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -17,9 +24,37 @@ function App() {
   const [newText, setNewText] = useState("");
   const [editingId, setEditingId] = useState(null);
   const [editText, setEditText] = useState("");
-  const [filterMine, setFilterMine] = useState(false);
+ const [feedTab, setFeedTab] = useState("global"); // "global" | "following" | "mine" | "profile"
+  const [selectedProfile, setSelectedProfile] = useState(null);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [openPostMenuId, setOpenPostMenuId] = useState(null);
+
+  // Likes & Comments state
+  const [likedIds, setLikedIds] = useState([]);
+  const [openComments, setOpenComments] = useState({});
+  const [commentsByMsg, setCommentsByMsg] = useState({});
+  const [commentInputs, setCommentInputs] = useState({});
 
   const [mousePos, setMousePos] = useState({ x: 50, y: 30 });
+
+  const authHeaders = () => ({
+    "Content-Type": "application/json",
+    ...(user?.token ? { Authorization: `Bearer ${user.token}` } : {}),
+  });
+
+  const handleLogout = (bannerMsg = "") => {
+    setUserMenuOpen(false);
+    localStorage.removeItem("pulseblog_user");
+    setUser(null);
+    setMessages([]);
+    setLikedIds([]);
+    setOpenComments({});
+    setCommentsByMsg({});
+    setFeedTab("global");
+    setSelectedProfile(null);
+    setAuthMode("login");
+    if (bannerMsg) setAuthSuccess(bannerMsg);
+  };
 
   const handleMouseMove = (e) => {
     const x = (e.clientX / window.innerWidth) * 100;
@@ -28,11 +63,17 @@ function App() {
   };
 
   const fetchMessages = async () => {
+    if (!user) return;
     try {
-      const endpoint =
-        filterMine && user
-          ? `${API_URL}/accounts/${user.account_id}/messages`
-          : `${API_URL}/messages`;
+      let endpoint = `${API_URL}/messages`;
+      if (feedTab === "following") {
+        endpoint = `${API_URL}/messages/following?accountId=${user.account_id}`;
+      } else if (feedTab === "mine") {
+        endpoint = `${API_URL}/accounts/${user.account_id}/messages`;
+      } else if (feedTab === "profile" && selectedProfile) {
+        endpoint = `${API_URL}/accounts/${selectedProfile.account_id}/messages`;
+      }
+
       const res = await fetch(endpoint);
       if (res.ok) {
         const data = await res.json();
@@ -43,11 +84,68 @@ function App() {
     }
   };
 
+  const openUserProfile = async (accountId) => {
+    if (!user || !accountId) return;
+    try {
+      const res = await fetch(
+        `${API_URL}/accounts/${accountId}/profile?viewerId=${user.account_id}`
+      );
+      if (res.ok) {
+        const profileData = await res.json();
+        setSelectedProfile(profileData);
+        setFeedTab("profile");
+      }
+    } catch (err) {
+      console.error("Failed to load profile:", err);
+    }
+  };
+
+  const handleToggleFollow = async (targetAccountId) => {
+    try {
+      const res = await fetch(`${API_URL}/accounts/${targetAccountId}/follow`, {
+        method: "POST",
+        headers: authHeaders(),
+      });
+      if (res.status === 401) {
+        handleLogout("Session expired. Please sign in again.");
+        return;
+      }
+      if (res.ok) {
+        const data = await res.json();
+        setSelectedProfile((prev) =>
+          prev && prev.account_id === targetAccountId
+            ? {
+                ...prev,
+                isFollowing: data.following,
+                followerCount: data.followerCount,
+              }
+            : prev
+        );
+      }
+    } catch (err) {
+      console.error("Failed to toggle follow:", err);
+    }
+  };
+
+  const fetchUserLikes = async () => {
+    if (!user) return;
+    try {
+      const res = await fetch(`${API_URL}/accounts/${user.account_id}/likes`);
+      if (res.ok) {
+        const data = await res.json();
+        setLikedIds(data);
+      }
+    } catch (err) {
+      console.error("Failed to fetch user likes:", err);
+    }
+  };
+
   useEffect(() => {
     if (user) {
       fetchMessages();
+      fetchUserLikes();
     }
-  }, [user, filterMine]);
+  }, [user, feedTab, selectedProfile?.account_id]);
 
   const handleAuth = async (e) => {
     e.preventDefault();
@@ -72,6 +170,7 @@ function App() {
       }
 
       const data = await res.json();
+      localStorage.setItem("pulseblog_user", JSON.stringify(data));
       setUser(data);
       setUsername("");
       setPassword("");
@@ -140,13 +239,17 @@ function App() {
 
     const res = await fetch(`${API_URL}/messages`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders(),
       body: JSON.stringify({
-        posted_by: user.account_id,
         message_text: newText,
         time_posted_epoch: Date.now(),
       }),
     });
+
+    if (res.status === 401) {
+      handleLogout("Session expired. Please sign in again.");
+      return;
+    }
 
     if (res.ok) {
       setNewText("");
@@ -159,9 +262,14 @@ function App() {
 
     const res = await fetch(`${API_URL}/messages/${id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders(),
       body: JSON.stringify({ message_text: editText }),
     });
+
+    if (res.status === 401) {
+      handleLogout("Session expired. Please sign in again.");
+      return;
+    }
 
     if (res.ok) {
       setEditingId(null);
@@ -173,13 +281,107 @@ function App() {
   const handleDeletePost = async (id) => {
     const res = await fetch(`${API_URL}/messages/${id}`, {
       method: "DELETE",
+      headers: authHeaders(),
     });
+
+    if (res.status === 401) {
+      handleLogout("Session expired. Please sign in again.");
+      return;
+    }
 
     if (res.ok) {
       fetchMessages();
     }
   };
-    const handleDeleteAccount = async () => {
+
+  const handleToggleLike = async (messageId) => {
+    try {
+      const res = await fetch(`${API_URL}/messages/${messageId}/like`, {
+        method: "POST",
+        headers: authHeaders(),
+      });
+
+      if (res.status === 401) {
+        handleLogout("Session expired. Please sign in again.");
+        return;
+      }
+
+      if (res.ok) {
+        const data = await res.json();
+        setLikedIds((prev) =>
+          data.liked
+            ? [...new Set([...prev, messageId])]
+            : prev.filter((id) => id !== messageId)
+        );
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.message_id === messageId ? { ...m, likeCount: data.likeCount } : m
+          )
+        );
+      }
+    } catch (err) {
+      console.error("Failed to toggle like:", err);
+    }
+  };
+
+  const handleToggleComments = async (messageId) => {
+    const willOpen = !openComments[messageId];
+    setOpenComments((prev) => ({ ...prev, [messageId]: willOpen }));
+
+    if (willOpen) {
+      try {
+        const res = await fetch(`${API_URL}/messages/${messageId}/comments`);
+        if (res.ok) {
+          const data = await res.json();
+          setCommentsByMsg((prev) => ({ ...prev, [messageId]: data }));
+        }
+      } catch (err) {
+        console.error("Failed to load comments:", err);
+      }
+    }
+  };
+
+  const handleAddComment = async (e, messageId) => {
+    e.preventDefault();
+    const text = (commentInputs[messageId] || "").trim();
+    if (!text) return;
+
+    try {
+      const res = await fetch(`${API_URL}/messages/${messageId}/comments`, {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({
+          comment_text: text,
+          time_posted_epoch: Date.now(),
+        }),
+      });
+
+      if (res.status === 401) {
+        handleLogout("Session expired. Please sign in again.");
+        return;
+      }
+
+      if (res.ok) {
+        const createdComment = await res.json();
+        setCommentsByMsg((prev) => ({
+          ...prev,
+          [messageId]: [...(prev[messageId] || []), createdComment],
+        }));
+        setCommentInputs((prev) => ({ ...prev, [messageId]: "" }));
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.message_id === messageId
+              ? { ...m, commentCount: (m.commentCount || 0) + 1 }
+              : m
+          )
+        );
+      }
+    } catch (err) {
+      console.error("Failed to add comment:", err);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
     const confirmed = window.confirm(
       `Are you sure you want to permanently delete @${user.username} and all of your posts? This cannot be undone.`
     );
@@ -188,13 +390,14 @@ function App() {
     try {
       const res = await fetch(`${API_URL}/accounts/${user.account_id}`, {
         method: "DELETE",
+        headers: authHeaders(),
       });
+      if (res.status === 401) {
+        handleLogout("Session expired. Please sign in again.");
+        return;
+      }
       if (res.ok) {
-        setUser(null);
-        setMessages([]);
-        setFilterMine(false);
-        setAuthMode("login");
-        setAuthSuccess("Your account has been permanently deleted.");
+        handleLogout("Your account has been permanently deleted.");
       }
     } catch {
       alert("Could not connect to server to delete account.");
@@ -203,7 +406,8 @@ function App() {
 
   const formatTime = (epoch) => {
     if (!epoch) return "Just now";
-    return new Date(epoch).toLocaleString([], {
+    const ms = epoch < 1000000000000 ? epoch * 1000 : epoch;
+    return new Date(ms).toLocaleString([], {
       month: "short",
       day: "numeric",
       hour: "2-digit",
@@ -227,7 +431,7 @@ function App() {
         <div className="grid-overlay" />
       </div>
 
-      <header className="top-header">
+        <header className="top-header">
         <div className="header-inner">
           <div className="brand">
             <span className="brand-logo">✦</span>
@@ -241,17 +445,36 @@ function App() {
             <nav className="header-nav">
               <button
                 type="button"
-                className={`nav-pill ${!filterMine ? "active" : ""}`}
-                onClick={() => setFilterMine(false)}
+                className={`nav-pill ${feedTab === "global" ? "active" : ""}`}
+                onClick={() => setFeedTab("global")}
               >
                 Global Feed
               </button>
               <button
                 type="button"
-                className={`nav-pill ${filterMine ? "active" : ""}`}
-                onClick={() => setFilterMine(true)}
+                className={`nav-pill ${feedTab === "following" ? "active" : ""}`}
+                onClick={() => setFeedTab("following")}
+              >
+                Following
+              </button>
+              <button
+                type="button"
+                className={`nav-pill ${feedTab === "mine" ? "active" : ""}`}
+                onClick={() => setFeedTab("mine")}
               >
                 My Posts
+              </button>
+              <button
+                type="button"
+                className={`nav-pill ${
+                  feedTab === "profile" &&
+                  selectedProfile?.account_id === user.account_id
+                    ? "active"
+                    : ""
+                }`}
+                onClick={() => openUserProfile(user.account_id)}
+              >
+                My Profile
               </button>
             </nav>
           )}
@@ -264,23 +487,48 @@ function App() {
                 </span>
                 <span className="user-handle">@{user.username}</span>
               </div>
+
               <button
                 type="button"
-                className="logout-btn"
-                onClick={() => {
-                  setUser(null);
-                  setFilterMine(false);
-                }}
+                className="hamburger-menu-btn"
+                aria-label="Account menu"
+                onClick={() => setUserMenuOpen((prev) => !prev)}
               >
-                Sign Out
+                <span className="hamburger-lines" />
               </button>
-              <button
-                type="button"
-                className="delete-account-btn"
-                onClick={handleDeleteAccount}
-              >
-                Delete Account
-              </button>
+
+              {userMenuOpen && (
+                <div className="user-dropdown">
+                  <button
+                    type="button"
+                    className="dropdown-item"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      openUserProfile(user.account_id);
+                    }}
+                  >
+                    View My Profile
+                  </button>
+                  <button
+                    type="button"
+                    className="dropdown-item"
+                    onClick={() => handleLogout()}
+                  >
+                    Sign Out
+                  </button>
+                  <div className="dropdown-divider" />
+                  <button
+                    type="button"
+                    className="dropdown-item danger"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      handleDeleteAccount();
+                    }}
+                  >
+                    Delete Account
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -364,7 +612,7 @@ function App() {
                     placeholder="Enter your username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                     required
+                    required
                   />
                 </label>
                 <button type="submit" className="primary-btn">
@@ -417,6 +665,52 @@ function App() {
           </section>
         ) : (
           <div className="feed-layout">
+              {feedTab === "profile" && selectedProfile && (
+              <section className="profile-card">
+                <div className="profile-top">
+                  
+                    <span className="avatar-circle large">
+                      {selectedProfile.username.charAt(0).toUpperCase()}
+                    </span>
+                    <div>
+                      <h2 className="profile-username">
+                        @{selectedProfile.username}
+                      </h2>
+                      <div className="profile-stats">
+                        <span>
+                          <strong>{selectedProfile.postCount}</strong> Posts
+                        </span>
+                        <span>
+                          <strong>{selectedProfile.followerCount}</strong>{" "}
+                          Followers
+                        </span>
+                        <span>
+                          <strong>{selectedProfile.followingCount}</strong>{" "}
+                          Following
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {selectedProfile.account_id !== user.account_id && (
+                    <button
+                      type="button"
+                      className={
+                        selectedProfile.isFollowing
+                          ? "secondary-btn"
+                          : "primary-btn"
+                      }
+                      onClick={() =>
+                        handleToggleFollow(selectedProfile.account_id)
+                      }
+                    >
+                      {selectedProfile.isFollowing ? "Following ✓" : "+ Follow"}
+                    </button>
+                  )}
+
+                
+              </section>
+            )}
             <form onSubmit={handleCreatePost} className="composer-card">
               <div className="composer-top">
                 <span className="avatar-circle">
@@ -451,6 +745,9 @@ function App() {
                       ? user.username
                       : `user_${msg.posted_by}`);
                   const isOwner = msg.posted_by === user.account_id;
+                  const isLiked = likedIds.includes(msg.message_id);
+                  const isCommentsOpen = !!openComments[msg.message_id];
+                  const msgComments = commentsByMsg[msg.message_id] || [];
 
                   return (
                     <article key={msg.message_id} className="post-card">
@@ -460,7 +757,13 @@ function App() {
                             {displayHandle.charAt(0).toUpperCase()}
                           </span>
                           <div>
-                            <span className="post-handle">@{displayHandle}</span>
+                           <button
+type="button"
+  className="handle-link-btn"
+  onClick={() => openUserProfile(msg.posted_by)}
+>
+  @{displayHandle}
+</button>
                             <span className="post-time">
                               {formatTime(msg.time_posted_epoch)}
                             </span>
@@ -471,24 +774,46 @@ function App() {
                           <div className="post-actions">
                             <button
                               type="button"
-                              className="icon-btn"
-                              onClick={() => {
-                                setEditingId(msg.message_id);
-                                setEditText(msg.message_text);
-                              }}
+                              className="post-dots-btn"
+                              aria-label="Post options"
+                              onClick={() =>
+                                setOpenPostMenuId((prev) =>
+                                  prev === msg.message_id ? null : msg.message_id
+                                )
+                              }
                             >
-                              Edit
+                              •••
                             </button>
-                            <button
-                              type="button"
-                              className="icon-btn danger"
-                              onClick={() => handleDeletePost(msg.message_id)}
-                            >
-                              Delete
-                            </button>
+
+                            {openPostMenuId === msg.message_id && (
+                              <div className="post-dropdown">
+                                <button
+                                  type="button"
+                                  className="dropdown-item"
+                                  onClick={() => {
+                                    setOpenPostMenuId(null);
+                                    setEditingId(msg.message_id);
+                                    setEditText(msg.message_text);
+                                  }}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  className="dropdown-item danger"
+                                  onClick={() => {
+                                    setOpenPostMenuId(null);
+                                    handleDeletePost(msg.message_id);
+                                  }}
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                                                       )}
                           </div>
                         )}
                       </div>
+
 
                       {editingId === msg.message_id ? (
                         <div className="edit-box">
@@ -509,7 +834,7 @@ function App() {
                             <button
                               type="button"
                               className="secondary-btn small"
-                              onClick={() => setEditingId(null)}
+                                  onClick={() => setEditingId(null)}
                             >
                               Cancel
                             </button>
@@ -517,6 +842,71 @@ function App() {
                         </div>
                       ) : (
                         <p className="post-body">{msg.message_text}</p>
+                      )}
+
+                      <div className="post-engagement">
+                        <button
+                          type="button"
+                          className={`engage-btn ${isLiked ? "liked" : ""}`}
+                          onClick={() => handleToggleLike(msg.message_id)}
+                        >
+                          <span>{isLiked ? "♥" : "♡"}</span>
+                          <span>{msg.likeCount || 0}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`engage-btn ${isCommentsOpen ? "active" : ""}`}
+                          onClick={() => handleToggleComments(msg.message_id)}
+                        >
+                          <span>💬</span>
+                          <span>{msg.commentCount || 0}</span>
+                        </button>
+                      </div>
+
+                      {isCommentsOpen && (
+                        <div className="comments-drawer">
+                          <form
+                            className="comment-form"
+                            onSubmit={(e) => handleAddComment(e, msg.message_id)}
+                          >
+                            <input
+                              type="text"
+                              maxLength={255}
+                              placeholder="Write a reply..."
+                              value={commentInputs[msg.message_id] || ""}
+                              onChange={(e) =>
+                                setCommentInputs((prev) => ({
+                                  ...prev,
+                                  [msg.message_id]: e.target.value,
+                                }))
+                              }
+                            />
+                            <button type="submit" className="primary-btn small">
+                              Reply
+                            </button>
+                          </form>
+
+                          {msgComments.length === 0 ? (
+                            <p className="no-comments">No replies yet.</p>
+                          ) : (
+                            <div className="comment-list">
+                              {msgComments.map((c) => (
+                                <div key={c.comment_id} className="comment-item">
+                                  <div className="comment-meta">
+                                    <span className="comment-author">
+                                      @{c.username}
+                                    </span>
+                                    <span className="comment-time">
+                                      {formatTime(c.time_posted_epoch)}
+                                    </span>
+                                  </div>
+                                  <p className="comment-text">{c.comment_text}</p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       )}
                     </article>
                   );

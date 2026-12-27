@@ -27,6 +27,56 @@ public class AccountRepository {
         account.setPassword(rs.getString("password"));
         return account;
     };
+    // --- Follow System & Profile Stats ---
+
+public boolean toggleFollow(int followerId, int followingId) {
+    if (followerId == followingId) {
+        return false;
+    }
+    Integer count = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM Follow WHERE follower_id = ? AND following_id = ?",
+            Integer.class, followerId, followingId
+    );
+    if (count != null && count > 0) {
+        jdbcTemplate.update("DELETE FROM Follow WHERE follower_id = ? AND following_id = ?", followerId, followingId);
+        return false; // now unfollowed
+    } else {
+        jdbcTemplate.update("INSERT INTO Follow (follower_id, following_id) VALUES (?, ?)", followerId, followingId);
+        return true; // now following
+    }
+}
+
+public boolean isFollowing(int followerId, int followingId) {
+    Integer count = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM Follow WHERE follower_id = ? AND following_id = ?",
+            Integer.class, followerId, followingId
+    );
+    return count != null && count > 0;
+}
+
+public int getFollowerCount(int accountId) {
+    Integer count = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM Follow WHERE following_id = ?",
+            Integer.class, accountId
+    );
+    return count != null ? count : 0;
+}
+
+public int getFollowingCount(int accountId) {
+    Integer count = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM Follow WHERE follower_id = ?",
+            Integer.class, accountId
+    );
+    return count != null ? count : 0;
+}
+
+public int getPostCount(int accountId) {
+    Integer count = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM Message WHERE posted_by = ?",
+            Integer.class, accountId
+    );
+    return count != null ? count : 0;
+}
 
     public Account save(Account account) {
         String sql = "INSERT INTO Account (username, password) VALUES (?, ?)";

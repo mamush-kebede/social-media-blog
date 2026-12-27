@@ -1,12 +1,14 @@
 package com.social.backend.service;
 
+import com.social.backend.model.Account;
+import com.social.backend.model.Comment;
 import com.social.backend.model.Message;
 import com.social.backend.repository.AccountRepository;
 import com.social.backend.repository.MessageRepository;
 import org.springframework.stereotype.Service;
 
-import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class MessageService {
@@ -21,16 +23,24 @@ public class MessageService {
 
     public Message createMessage(Message message) {
         if (message.getMessage_text() == null || message.getMessage_text().isBlank()
-                || message.getMessage_text().length() > 255) {
+                || message.getMessage_text().length() > 255
+                || message.getPosted_by() == null) {
             return null;
         }
-        if (message.getPosted_by() == null || accountRepository.findById(message.getPosted_by()) == null) {
+
+        Account author = accountRepository.findById(message.getPosted_by());
+        if (author == null) {
             return null;
         }
+
+        message.setMessage_text(message.getMessage_text().trim());
         if (message.getTime_posted_epoch() == null) {
-            message.setTime_posted_epoch(Instant.now().toEpochMilli());
+            message.setTime_posted_epoch(System.currentTimeMillis() / 1000L);
         }
-        return messageRepository.save(message);
+
+        Message saved = messageRepository.save(message);
+        saved.setUsername(author.getUsername());
+        return saved;
     }
 
     public List<Message> getAllMessages() {
@@ -40,9 +50,8 @@ public class MessageService {
     public Message getMessageById(Integer messageId) {
         return messageRepository.findById(messageId);
     }
-
-    public List<Message> getMessagesByAccountId(Integer accountId) {
-        return messageRepository.findByPostedBy(accountId);
+     public List<Message> getFollowingMessages(Integer followerId) {
+        return messageRepository.findFollowingMessages(followerId);
     }
 
     public Integer updateMessage(Integer messageId, String newText) {
@@ -52,7 +61,7 @@ public class MessageService {
         if (messageRepository.findById(messageId) == null) {
             return null;
         }
-        return messageRepository.updateMessageText(messageId, newText);
+        return messageRepository.updateMessageText(messageId, newText.trim());
     }
 
     public Integer deleteMessage(Integer messageId) {
@@ -60,5 +69,53 @@ public class MessageService {
             return null;
         }
         return messageRepository.deleteById(messageId);
+    }
+
+    public List<Message> getMessagesByAccountId(Integer accountId) {
+        return messageRepository.findByPostedBy(accountId);
+    }
+
+    // --- Likes & Comments ---
+
+    public Map<String, Object> toggleLike(Integer messageId, Integer accountId) {
+        if (messageId == null || accountId == null
+                || messageRepository.findById(messageId) == null
+                || accountRepository.findById(accountId) == null) {
+            return null;
+        }
+        return messageRepository.toggleLike(messageId, accountId);
+    }
+
+    public List<Integer> getLikedMessageIds(Integer accountId) {
+        return messageRepository.getLikedMessageIdsByAccount(accountId);
+    }
+
+    public Comment addComment(Integer messageId, Comment comment) {
+        if (messageId == null || comment.getPosted_by() == null
+                || comment.getComment_text() == null || comment.getComment_text().isBlank()
+                || comment.getComment_text().length() > 255) {
+            return null;
+        }
+        if (messageRepository.findById(messageId) == null) {
+            return null;
+        }
+        Account author = accountRepository.findById(comment.getPosted_by());
+        if (author == null) {
+            return null;
+        }
+
+        comment.setMessage_id(messageId);
+        comment.setComment_text(comment.getComment_text().trim());
+        if (comment.getTime_posted_epoch() == null) {
+            comment.setTime_posted_epoch(System.currentTimeMillis() / 1000L);
+        }
+
+        Comment saved = messageRepository.addComment(comment);
+        saved.setUsername(author.getUsername());
+        return saved;
+    }
+
+    public List<Comment> getCommentsByMessageId(Integer messageId) {
+        return messageRepository.findCommentsByMessageId(messageId);
     }
 }
