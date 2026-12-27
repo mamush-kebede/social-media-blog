@@ -34,6 +34,7 @@ function App() {
 
   // Likes & Comments state
   const [likedIds, setLikedIds] = useState([]);
+  const [bookmarkedIds, setBookmarkedIds] = useState([]);
   const [openComments, setOpenComments] = useState({});
   const [commentsByMsg, setCommentsByMsg] = useState({});
   const [commentInputs, setCommentInputs] = useState({});
@@ -72,6 +73,8 @@ function App() {
       if (feedTab === "following") {
         endpoint = `${API_URL}/messages/following?accountId=${user.account_id}`;
       } else if (feedTab === "mine") {
+        } else if (feedTab === "saved") {
+  endpoint = `${API_URL}/accounts/${user.account_id}/bookmarks`;
         endpoint = `${API_URL}/accounts/${user.account_id}/messages`;
       } else if (feedTab === "profile" && selectedProfile) {
         endpoint = `${API_URL}/accounts/${selectedProfile.account_id}/messages`;
@@ -142,6 +145,47 @@ function App() {
       console.error("Failed to fetch user likes:", err);
     }
   };
+  const fetchUserBookmarks = async () => {
+    if (!user) return;
+    try {
+      const res = await fetch(`${API_URL}/accounts/${user.account_id}/bookmarks/ids`);
+      if (res.ok) {
+        const data = await res.json();
+        setBookmarkedIds(data);
+      }
+    } catch (err) {
+      console.error("Failed to fetch user bookmarks:", err);
+    }
+  };
+
+  const handleToggleBookmark = async (messageId) => {
+    try {
+      const res = await fetch(`${API_URL}/messages/${messageId}/bookmark`, {
+        method: "POST",
+        headers: authHeaders(),
+      });
+
+      if (res.status === 401) {
+        handleLogout("Session expired. Please sign in again.");
+        return;
+      }
+
+      if (res.ok) {
+        const data = await res.json();
+        setBookmarkedIds((prev) =>
+          data.bookmarked
+            ? [...new Set([...prev, messageId])]
+            : prev.filter((id) => id !== messageId)
+        );
+        // If currently viewing the Saved tab and unsaving a post, remove it from view immediately
+        if (!data.bookmarked && feedTab === "saved") {
+          setMessages((prev) => prev.filter((m) => m.message_id !== messageId));
+        }
+      }
+    } catch (err) {
+      console.error("Failed to toggle bookmark:", err);
+    }
+  };
   const fetchTrending = async () => {
     try {
       const res = await fetch(`${API_URL}/messages/trending`);
@@ -194,6 +238,7 @@ function App() {
     if (user) {
       fetchMessages();
       fetchUserLikes();
+      fetchUserBookmarks();
        fetchTrending();
     }
   }, [user, feedTab, selectedProfile?.account_id]);
@@ -517,6 +562,13 @@ function App() {
                 onClick={() => setFeedTab("mine")}
               >
                 My Posts
+              </button>
+               <button
+                type="button"
+                className={`nav-pill ${feedTab === "saved" ? "active" : ""}`}
+                onClick={() => setFeedTab("saved")}
+              >
+                Saved
               </button>
               <button
                 type="button"
@@ -842,6 +894,7 @@ function App() {
                       : `user_${msg.posted_by}`);
                   const isOwner = msg.posted_by === user.account_id;
                   const isLiked = likedIds.includes(msg.message_id);
+                  const isBookmarked = bookmarkedIds.includes(msg.message_id);
                   const isCommentsOpen = !!openComments[msg.message_id];
                   const msgComments = commentsByMsg[msg.message_id] || [];
 
@@ -957,6 +1010,14 @@ type="button"
                         >
                           <span>💬</span>
                           <span>{msg.commentCount || 0}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`engage-btn ${isBookmarked ? "bookmarked" : ""}`}
+                          onClick={() => handleToggleBookmark(msg.message_id)}
+                        >
+                          <span>🔖</span>
+                          <span>{isBookmarked ? "Saved" : "Save"}</span>
                         </button>
                       </div>
 

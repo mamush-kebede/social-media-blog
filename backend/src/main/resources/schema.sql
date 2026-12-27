@@ -40,3 +40,11 @@ CREATE TABLE IF NOT EXISTS Follow (
     FOREIGN KEY (follower_id) REFERENCES Account(account_id) ON DELETE CASCADE,
     FOREIGN KEY (following_id) REFERENCES Account(account_id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS Bookmark (
+    bookmark_id INT PRIMARY KEY AUTO_INCREMENT,
+    message_id INT NOT NULL,
+    account_id INT NOT NULL,
+    UNIQUE (message_id, account_id),
+    FOREIGN KEY (message_id) REFERENCES Message(message_id) ON DELETE CASCADE,
+    FOREIGN KEY (account_id) REFERENCES Account(account_id) ON DELETE CASCADE
+);

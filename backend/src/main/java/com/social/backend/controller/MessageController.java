@@ -51,6 +51,30 @@ public class MessageController {
     public ResponseEntity<List<Map<String, Object>>> getTrendingHashtags() {
         return ResponseEntity.ok(messageService.getTrendingHashtags());
     }
+     // --- Bookmarks Endpoints ---
+
+    @PostMapping("/messages/{message_id}/bookmark")
+    public ResponseEntity<?> toggleBookmark(
+            @PathVariable("message_id") Integer messageId,
+            HttpServletRequest request) {
+        Integer authId = (Integer) request.getAttribute("authenticatedAccountId");
+        Map<String, Object> result = messageService.toggleBookmark(messageId, authId);
+        if (result == null) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("message", "Invalid message_id or account_id."));
+        }
+        return ResponseEntity.ok(result);
+    }
+
+    @GetMapping("/accounts/{account_id}/bookmarks/ids")
+    public ResponseEntity<List<Integer>> getBookmarkedIds(@PathVariable("account_id") Integer accountId) {
+        return ResponseEntity.ok(messageService.getBookmarkedMessageIds(accountId));
+    }
+
+    @GetMapping("/accounts/{account_id}/bookmarks")
+    public ResponseEntity<List<Message>> getBookmarkedMessages(@PathVariable("account_id") Integer accountId) {
+        return ResponseEntity.ok(messageService.getBookmarkedMessages(accountId));
+    }
     @GetMapping("/messages/{message_id}")
     public ResponseEntity<Message> getMessageById(@PathVariable("message_id") Integer messageId) {
         Message message = messageService.getMessageById(messageId);

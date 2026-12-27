@@ -181,4 +181,36 @@ public class MessageRepository {
                      "ORDER BY c.time_posted_epoch ASC";
         return jdbcTemplate.query(sql, commentRowMapper, messageId);
     }
+     // --- Bookmarks ---
+
+    public Map<String, Object> toggleBookmark(int messageId, int accountId) {
+        Integer existing = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM Bookmark WHERE message_id = ? AND account_id = ?",
+                Integer.class, messageId, accountId
+        );
+
+        boolean bookmarked;
+        if (existing != null && existing > 0) {
+            jdbcTemplate.update("DELETE FROM Bookmark WHERE message_id = ? AND account_id = ?", messageId, accountId);
+            bookmarked = false;
+        } else {
+            jdbcTemplate.update("INSERT INTO Bookmark (message_id, account_id) VALUES (?, ?)", messageId, accountId);
+            bookmarked = true;
+        }
+
+        return Map.of("bookmarked", bookmarked);
+    }
+
+    public List<Integer> getBookmarkedMessageIdsByAccount(int accountId) {
+        String sql = "SELECT message_id FROM Bookmark WHERE account_id = ?";
+        return jdbcTemplate.queryForList(sql, Integer.class, accountId);
+    }
+
+    public List<Message> findBookmarkedMessages(int accountId) {
+        String sql = BASE_MESSAGE_SELECT +
+                     "JOIN Bookmark b ON m.message_id = b.message_id " +
+                     "WHERE b.account_id = ? " +
+                     "ORDER BY b.bookmark_id DESC";
+        return jdbcTemplate.query(sql, messageRowMapper, accountId);
+    }
 }

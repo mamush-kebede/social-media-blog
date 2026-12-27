@@ -87,6 +87,24 @@ public class MessageService {
                 ))
                 .collect(Collectors.toList());
     }
+     // --- Bookmarks ---
+
+    public Map<String, Object> toggleBookmark(Integer messageId, Integer accountId) {
+        if (messageId == null || accountId == null
+                || messageRepository.findById(messageId) == null
+                || accountRepository.findById(accountId) == null) {
+            return null;
+        }
+        return messageRepository.toggleBookmark(messageId, accountId);
+    }
+
+    public List<Integer> getBookmarkedMessageIds(Integer accountId) {
+        return messageRepository.getBookmarkedMessageIdsByAccount(accountId);
+    }
+
+    public List<Message> getBookmarkedMessages(Integer accountId) {
+        return messageRepository.findBookmarkedMessages(accountId);
+    }
     public Integer updateMessage(Integer messageId, String newText) {
         if (newText == null || newText.isBlank() || newText.length() > 255) {
             return null;
